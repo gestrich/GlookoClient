@@ -67,7 +67,9 @@ public actor GlookoClient {
             patientCode: payload.userLogin.glookoCode,
             glucoseUnits: GlookoGlucoseUnits(rawGlookoValue: payload.userLogin.preference.meterUnits ?? "mgdl"),
             utcOffset: try Self.utcOffset(from: payload.userLogin.utcOffset),
-            lastSyncDate: payload.userLogin.lastSyncTimestamps?.lastSyncTimestamp.flatMap(trueInstant(from:))
+            lastSyncDate: payload.userLogin.lastSyncTimestamps?.lastSyncTimestamp.flatMap(trueInstant(from:)),
+            firstName: payload.userLogin.firstName,
+            lastName: payload.userLogin.lastName
         )
 
         self.sessionCookie = cookie
@@ -78,6 +80,10 @@ public actor GlookoClient {
     /// Glucose readings from the v3 graph series. The v2 `/cgm/readings` endpoint authenticates
     /// but answers empty for Omnipod 5 accounts, so the graph is the working source.
     public func glucoseReadings(from startDate: Date, to endDate: Date) async throws -> [GlookoGlucoseReading] {
+        try await glucoseSeries(from: startDate, to: endDate).readings
+    }
+
+    public func glucoseSeries(from startDate: Date, to endDate: Date) async throws -> GlookoGlucoseSeries {
         let user = try requireUser()
         var items = dateRangeQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset)
         items += [
@@ -89,18 +95,19 @@ public actor GlookoClient {
         items += ["cgmHigh", "cgmNormal", "cgmLow"].map { URLQueryItem(name: "series[]", value: $0) }
 
         let response: GlookoGraphResponse = try await get(path: "/api/v3/graph/data", queryItems: items)
-        return response.series.allPoints
-            .filter { $0.calculated != true }
-            .compactMap { point in
+        let readings: [GlookoGlucoseReading] = response.series.allPoints
+            .filter { $0.point.calculated != true }
+            .compactMap { band, point in
                 guard let date = localStampedInstant(from: point.timestamp, utcOffset: user.utcOffset),
                       date >= startDate, date <= endDate else {
                     return nil
                 }
                 let mgdl = user.glucoseUnits.milligramsPerDeciliter(from: point.y)
                 guard mgdl > 0 else { return nil }
-                return GlookoGlucoseReading(date: date, glucoseMgDl: mgdl)
+                return GlookoGlucoseReading(date: date, glucoseMgDl: mgdl, band: band)
             }
             .sorted { $0.date < $1.date }
+        return GlookoGlucoseSeries(cgmBrand: response.series.cgmDeviceDataBrand, readings: readings)
     }
 
     /// `bloodGlucoseInput` arrives as mg/dL times 100, the same encoding the settings endpoint uses

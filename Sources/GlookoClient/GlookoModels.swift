@@ -44,7 +44,7 @@ public struct GlookoCredentials: Sendable {
     }
 }
 
-public enum GlookoGlucoseUnits: String, Sendable {
+public enum GlookoGlucoseUnits: String, Encodable, Sendable {
     case mgdl
     case mmoll
 
@@ -60,7 +60,9 @@ public enum GlookoGlucoseUnits: String, Sendable {
     }
 }
 
-public struct GlookoUser: Sendable {
+public struct GlookoUser: Encodable, Sendable {
+    public let firstName: String?
+    public let lastName: String?
     public let patientCode: String
     public let glucoseUnits: GlookoGlucoseUnits
     /// The account's local offset from UTC. Reported timestamps are in this offset; see `GlookoClient`.
@@ -70,7 +72,10 @@ public struct GlookoUser: Sendable {
     public let lastSyncDate: Date?
 
     public init(patientCode: String,
-                glucoseUnits: GlookoGlucoseUnits, utcOffset: TimeInterval, lastSyncDate: Date?) {
+                glucoseUnits: GlookoGlucoseUnits, utcOffset: TimeInterval, lastSyncDate: Date?,
+                firstName: String? = nil, lastName: String? = nil) {
+        self.firstName = firstName
+        self.lastName = lastName
         self.patientCode = patientCode
         self.glucoseUnits = glucoseUnits
         self.utcOffset = utcOffset
@@ -78,17 +83,24 @@ public struct GlookoUser: Sendable {
     }
 }
 
-public struct GlookoGlucoseReading: Sendable {
+public struct GlookoGlucoseSeries: Encodable, Sendable {
+    public let cgmBrand: String?
+    public let readings: [GlookoGlucoseReading]
+}
+
+public struct GlookoGlucoseReading: Encodable, Sendable {
     public let date: Date
     public let glucoseMgDl: Int
+    public let band: String?
 
-    public init(date: Date, glucoseMgDl: Int) {
+    public init(date: Date, glucoseMgDl: Int, band: String? = nil) {
+        self.band = band
         self.date = date
         self.glucoseMgDl = glucoseMgDl
     }
 }
 
-public struct GlookoBolus: Sendable {
+public struct GlookoBolus: Encodable, Sendable {
     public let guid: String
     public let date: Date
     public let insulinDelivered: Double
@@ -114,7 +126,7 @@ public struct GlookoBolus: Sendable {
     }
 }
 
-public struct GlookoScheduledBasal: Sendable {
+public struct GlookoScheduledBasal: Encodable, Sendable {
     public let guid: String
     public let date: Date
     public let rate: Double
@@ -161,7 +173,7 @@ public enum GlookoError: LocalizedError, Sendable {
 
 /// A time-of-day segment of a pump setting. `start` and `end` are seconds from local midnight,
 /// which is how Glooko reports them.
-public struct GlookoSettingSegment: Sendable {
+public struct GlookoSettingSegment: Encodable, Sendable {
     public let start: TimeInterval
     public let end: TimeInterval
     public let value: Double
@@ -177,7 +189,7 @@ public struct GlookoSettingSegment: Sendable {
     }
 }
 
-public struct GlookoTherapySettings: Sendable {
+public struct GlookoTherapySettings: Encodable, Sendable {
     /// When the pump reported these settings, corrected to a true instant.
     public let date: Date
     public let activeCGM: String?
@@ -209,7 +221,7 @@ public struct GlookoTherapySettings: Sendable {
 }
 
 /// A pod (reservoir) change reported by the pump.
-public struct GlookoPodChange: Sendable {
+public struct GlookoPodChange: Encodable, Sendable {
     public let date: Date
 
     public init(date: Date) {

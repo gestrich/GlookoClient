@@ -17,8 +17,9 @@ struct GlookoCLI {
     }
 
     static let usage = """
-    swift run GlookoCLI [summary|glucose|boluses|basals|settings|pods] [--hours N]
+    swift run GlookoCLI [summary|glucose|boluses|basals|settings|pods] [--hours N] [--json]
 
+    JSON summary includes account identifiers and individual records.
     Defaults to a 24-hour summary. Settings shows the latest settings in 365 days.
     Pods lists pod changes in 21 days. Use --hours to override the lookback.
     Event times are UTC. Pump schedules use local time.
@@ -26,7 +27,9 @@ struct GlookoCLI {
     """
 
     static func main() async {
-        var arguments = CommandLine.arguments.dropFirst()
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        let json = arguments.contains("--json")
+        if let index = arguments.firstIndex(of: "--json") { arguments.remove(at: index) }
         if arguments.contains("--help") || arguments.contains("-h") {
             print(usage)
             return
@@ -53,7 +56,7 @@ struct GlookoCLI {
         }
         let client = GlookoClient(credentials: credentials, httpClient: .shared)
         do {
-            try await report(command, hours: hours, client: client)
+            try await report(command, hours: hours, json: json, client: client)
         } catch let error as GlookoError {
             fail(error.localizedDescription)
         } catch {
@@ -61,26 +64,51 @@ struct GlookoCLI {
         }
     }
 
-    private static func report(_ command: Command, hours: Int, client: GlookoClient) async throws {
+    private struct Summary: Encodable {
+        let user: GlookoUser
+        let cgmBrand: String?
+        let readings: [GlookoGlucoseReading]
+        let boluses: [GlookoBolus]
+        let basals: [GlookoScheduledBasal]
+    }
+
+    private static func printJSON(_ value: some Encodable) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        print(String(decoding: try encoder.encode(value), as: UTF8.self))
+    }
+
+    private static func report(_ command: Command, hours: Int, json: Bool, client: GlookoClient) async throws {
         let user = try await client.signIn()
         let now = Date()
         let start = now.addingTimeInterval(-Double(hours) * 3600)
         switch command {
         case .summary:
-            let readings = try await client.glucoseReadings(from: start, to: now)
+            let series = try await client.glucoseSeries(from: start, to: now)
+            let readings = series.readings
             let boluses = try await client.boluses(from: start, to: now)
             let basals = try await client.scheduledBasals(from: start, to: now)
+            if json {
+                return try printJSON(Summary(user: user, cgmBrand: series.cgmBrand, readings: readings,
+                                             boluses: boluses, basals: basals))
+            }
+            if let brand = series.cgmBrand { print("CGM source: \(brand)") }
             print("Last upload: \(user.lastSyncDate?.ISO8601Format() ?? "unknown")")
             print("Last \(hours)h: \(readings.count) readings, \(boluses.count) boluses, \(basals.count) basal segments")
             if let newest = readings.last {
                 print("Newest reading: \(newest.date.ISO8601Format())  \(newest.glucoseMgDl) mg/dL")
             }
         case .glucose:
-            for reading in try await client.glucoseReadings(from: start, to: now) {
+            let series = try await client.glucoseSeries(from: start, to: now)
+            if json { return try printJSON(series) }
+            for reading in series.readings {
                 print("\(reading.date.ISO8601Format())  \(reading.glucoseMgDl) mg/dL")
             }
         case .boluses:
-            for bolus in try await client.boluses(from: start, to: now) {
+            let records = try await client.boluses(from: start, to: now)
+            if json { return try printJSON(records) }
+            for bolus in records {
                 var fields = [bolus.date.ISO8601Format(), "\(bolus.insulinDelivered) U"]
                 if let carbs = bolus.carbsInput { fields.append("\(carbs) g carbs") }
                 if let glucose = bolus.bloodGlucoseInput { fields.append("\(glucose) mg/dL") }
@@ -88,16 +116,22 @@ struct GlookoCLI {
                 print(fields.joined(separator: "  "))
             }
         case .basals:
-            for basal in try await client.scheduledBasals(from: start, to: now) {
+            let records = try await client.scheduledBasals(from: start, to: now)
+            if json { return try printJSON(records) }
+            for basal in records {
                 let duration = basal.duration.map { " for \($0 / 60) min" } ?? ""
                 print("\(basal.date.ISO8601Format())  \(basal.rate) U/hr\(duration)")
             }
         case .pods:
-            for change in try await client.podChanges(from: start, to: now) {
+            let records = try await client.podChanges(from: start, to: now)
+            if json { return try printJSON(records) }
+            for change in records {
                 print(change.date.ISO8601Format())
             }
         case .settings:
-            guard let settings = try await client.therapySettings(from: start, to: now) else {
+            let settings = try await client.therapySettings(from: start, to: now)
+            if json { return try printJSON(settings) }
+            guard let settings else {
                 print("No settings in the last \(hours)h.")
                 return
             }

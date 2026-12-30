@@ -36,6 +36,8 @@ struct GlookoSignInResponse: Decodable {
     let userLogin: UserLogin
 
     struct UserLogin: Decodable {
+        let firstName: String?
+        let lastName: String?
         let glookoCode: String
         let utcOffset: String
         let twoFa: Bool?
@@ -63,8 +65,11 @@ struct GlookoGraphResponse: Decodable {
         let cgmNormal: [Point]?
         let cgmLow: [Point]?
 
-        var allPoints: [Point] {
-            (cgmHigh ?? []) + (cgmNormal ?? []) + (cgmLow ?? [])
+        var allPoints: [(band: String, point: Point)] {
+            var points = (cgmHigh ?? []).map { ("cgmHigh", $0) }
+            points += (cgmNormal ?? []).map { ("cgmNormal", $0) }
+            points += (cgmLow ?? []).map { ("cgmLow", $0) }
+            return points
         }
     }
 

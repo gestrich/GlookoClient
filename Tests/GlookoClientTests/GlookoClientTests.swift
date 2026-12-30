@@ -56,3 +56,14 @@ func rejectsInvalidOffsets(_ offset: String) {
     #expect(doses.map(\.date) == [start, end])
     #expect(segments.map(\.date) == [start, end])
 }
+
+@Test func graphPreservesSourceAndBands() throws {
+    let data = Data("""
+    {"series":{"cgmDeviceDataBrand":"Example","cgmHigh":[{"timestamp":"high","y":200}],
+    "cgmNormal":[{"timestamp":"normal","y":110}],"cgmLow":[{"timestamp":"low","y":65}]}}
+    """.utf8)
+    let series = try JSONDecoder().decode(GlookoGraphResponse.self, from: data).series
+    #expect(series.cgmDeviceDataBrand == "Example")
+    #expect(series.allPoints.map { $0.band } == ["cgmHigh", "cgmNormal", "cgmLow"])
+    #expect(series.allPoints.map { $0.point.y } == [200, 110, 65])
+}

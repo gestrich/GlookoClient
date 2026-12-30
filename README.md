@@ -8,6 +8,7 @@ Set `GLOOKO_EMAIL` and `GLOOKO_PASSWORD` in the environment or in a local `.env`
 
 ```sh
 swift run GlookoCLI
+swift run GlookoCLI --hours 24 --json
 swift run GlookoCLI glucose --hours 48
 swift run GlookoCLI boluses
 swift run GlookoCLI basals
@@ -15,11 +16,13 @@ swift run GlookoCLI settings
 swift run GlookoCLI pods
 ```
 
+Add `--json` to any command for structured output. The JSON summary includes account names and patient code, units, UTC offset in seconds, last upload, CGM brand, readings with their Glooko bands, boluses and basal segments. It excludes credentials and session cookies. Keep this output private.
+
 The default summary covers 24 hours. The window includes both endpoints and uses the event time even when an older record was uploaded recently. Basal segments count by start time. Settings searches 365 days and pods searches 21 days. Use `--hours N` to change the range. If the server returns a full page of pump records, try a shorter range.
 
 ## Swift Package Manager
 
-Add `.package(url: "https://github.com/gestrich/GlookoClient.git", from: "0.1.1")` to the package dependencies and `.product(name: "GlookoClient", package: "GlookoClient")` to the target dependencies.
+Add `.package(url: "https://github.com/gestrich/GlookoClient.git", from: "0.2.0")` to the package dependencies and `.product(name: "GlookoClient", package: "GlookoClient")` to the target dependencies.
 
 ```swift
 import Foundation
