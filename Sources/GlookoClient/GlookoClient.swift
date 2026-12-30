@@ -115,7 +115,7 @@ public actor GlookoClient {
     public func boluses(from startDate: Date, to endDate: Date) async throws -> [GlookoBolus] {
         let user = try requireUser()
         let response: GlookoBolusResponse = try await get(
-            path: "/api/v2/pumps/normal_boluses",
+            path: PumpRecordType.boluses.path,
             queryItems: pumpQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset))
 
         return try boluses(response, utcOffset: user.utcOffset, from: startDate, to: endDate)
@@ -147,7 +147,7 @@ public actor GlookoClient {
     public func scheduledBasals(from startDate: Date, to endDate: Date) async throws -> [GlookoScheduledBasal] {
         let user = try requireUser()
         let response: GlookoScheduledBasalResponse = try await get(
-            path: "/api/v2/pumps/scheduled_basals",
+            path: PumpRecordType.basals.path,
             queryItems: pumpQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset))
 
         return try scheduledBasals(response, utcOffset: user.utcOffset, from: startDate, to: endDate)
@@ -195,7 +195,7 @@ public actor GlookoClient {
     public func therapySettings(from startDate: Date, to endDate: Date) async throws -> GlookoTherapySettings? {
         let user = try requireUser()
         let response: GlookoSettingsResponse = try await get(
-            path: "/api/v2/pumps/settings",
+            path: PumpRecordType.settings.path,
             queryItems: pumpQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset))
 
         guard response.settings.count < pumpLimit else { throw GlookoError.windowTooLarge }
@@ -235,9 +235,54 @@ public actor GlookoClient {
     }
 
 
+    public enum PumpRecordType: String, Sendable {
+        case boluses = "normalBoluses"
+        case basals = "scheduledBasals"
+        case settings
+
+        var path: String {
+            switch self {
+            case .boluses: "/api/v2/pumps/normal_boluses"
+            case .basals: "/api/v2/pumps/scheduled_basals"
+            case .settings: "/api/v2/pumps/settings"
+            }
+        }
+    }
+
+    /// Preserves provider field names, units and timestamp strings, including fields outside the typed models.
+    public func pumpRecordsJSON(_ type: PumpRecordType, from startDate: Date, to endDate: Date) async throws -> Data {
+        let user = try requireUser()
+        let items = pumpQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset)
+        let data = try await getData(path: type.path, queryItems: items)
+        return try pumpRecordsJSON(type, data: data, utcOffset: user.utcOffset, from: startDate, to: endDate)
+    }
+
+    func pumpRecordsJSON(_ type: PumpRecordType, data: Data, utcOffset: TimeInterval,
+                         from startDate: Date, to endDate: Date) throws -> Data {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let records = object[type.rawValue] as? [[String: Any]] else {
+            throw GlookoError.decodingFailed(path: type.path)
+        }
+        guard records.count < pumpLimit else { throw GlookoError.windowTooLarge }
+        let timestampKey = type == .settings ? "pump_timestamp" : "pumpTimestamp"
+        let filtered = records.filter { record in
+            guard record["softDeleted"] as? Bool != true,
+                  let timestamp = record[timestampKey] as? String,
+                  let date = localStampedInstant(from: timestamp, utcOffset: type == .settings ? 0 : utcOffset)
+            else { return false }
+            return date >= startDate && date <= endDate
+        }
+        return try JSONSerialization.data(withJSONObject: filtered, options: [.prettyPrinted, .sortedKeys])
+    }
+
     //MARK: Requests
 
     private func get<Output: Decodable>(path: String, queryItems: [URLQueryItem]) async throws -> Output {
+        let data = try await getData(path: path, queryItems: queryItems)
+        return try decode(data, path: path)
+    }
+
+    private func getData(path: String, queryItems: [URLQueryItem]) async throws -> Data {
         guard let cookie = sessionCookie else {
             throw GlookoError.notSignedIn
         }
@@ -254,8 +299,7 @@ public actor GlookoClient {
         request.headers.add(name: "Cookie", value: cookie)
 
         let response = try await httpClient.execute(request, timeout: timeout)
-        let data = try await collect(response, path: path)
-        return try decode(data, path: path)
+        return try await collect(response, path: path)
     }
 
     private func addDefaultHeaders(to request: inout HTTPClientRequest) {

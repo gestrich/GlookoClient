@@ -17,8 +17,9 @@ struct GlookoCLI {
     }
 
     static let usage = """
-    swift run GlookoCLI [summary|glucose|boluses|basals|settings|pods] [--hours N] [--json]
+    swift run GlookoCLI [summary|glucose|boluses|basals|settings|pods] [--hours N] [--json|--raw]
 
+    Use --raw with boluses, basals or settings for original Glooko fields and units.
     JSON summary includes account identifiers and individual records.
     Defaults to a 24-hour summary. Settings shows the latest settings in 365 days.
     Pods lists pod changes in 21 days. Use --hours to override the lookback.
@@ -28,8 +29,8 @@ struct GlookoCLI {
 
     static func main() async {
         var arguments = Array(CommandLine.arguments.dropFirst())
-        let json = arguments.contains("--json")
-        if let index = arguments.firstIndex(of: "--json") { arguments.remove(at: index) }
+        let outputIndex = arguments.firstIndex { $0 == "--json" || $0 == "--raw" }
+        let output = outputIndex.map { arguments.remove(at: $0) }
         if arguments.contains("--help") || arguments.contains("-h") {
             print(usage)
             return
@@ -51,12 +52,24 @@ struct GlookoCLI {
             hours = value
         }
 
+        let raw: GlookoClient.PumpRecordType?
+        if output == "--raw" {
+            switch command {
+            case .boluses: raw = .boluses
+            case .basals: raw = .basals
+            case .settings: raw = .settings
+            default: fail(usage, status: 2)
+            }
+        } else {
+            raw = nil
+        }
+
         guard let credentials = GlookoCredentials.fromEnvironment() ?? credentialsFromDotEnv() else {
             fail("Set GLOOKO_EMAIL and GLOOKO_PASSWORD in the environment or .env.")
         }
         let client = GlookoClient(credentials: credentials, httpClient: .shared)
         do {
-            try await report(command, hours: hours, json: json, client: client)
+            try await report(command, hours: hours, json: output == "--json", raw: raw, client: client)
         } catch let error as GlookoError {
             fail(error.localizedDescription)
         } catch {
@@ -79,10 +92,15 @@ struct GlookoCLI {
         print(String(decoding: try encoder.encode(value), as: UTF8.self))
     }
 
-    private static func report(_ command: Command, hours: Int, json: Bool, client: GlookoClient) async throws {
+    private static func report(_ command: Command, hours: Int, json: Bool, raw: GlookoClient.PumpRecordType?, client: GlookoClient) async throws {
         let user = try await client.signIn()
         let now = Date()
         let start = now.addingTimeInterval(-Double(hours) * 3600)
+        if let raw {
+            let data = try await client.pumpRecordsJSON(raw, from: start, to: now)
+            print(String(decoding: data, as: UTF8.self))
+            return
+        }
         switch command {
         case .summary:
             let series = try await client.glucoseSeries(from: start, to: now)

@@ -67,3 +67,20 @@ func rejectsInvalidOffsets(_ offset: String) {
     #expect(series.allPoints.map { $0.band } == ["cgmHigh", "cgmNormal", "cgmLow"])
     #expect(series.allPoints.map { $0.point.y } == [200, 110, 65])
 }
+
+@Test func rawPumpExportPreservesExtraFieldsAndFiltersByEventTime() async throws {
+    let client = GlookoClient(credentials: .init(email: "", password: ""), httpClient: .shared)
+    let start = try Date("2025-01-02T12:00:00Z", strategy: .iso8601)
+    let data = Data("""
+    {"normalBoluses":[
+      {"pumpTimestamp":"2025-01-02T07:59:59Z","syncTimestamp":"2025-01-02T12:30:00Z"},
+      {"pumpTimestamp":"2025-01-02T08:00:00Z","extra":{"value":3}},
+      {"pumpTimestamp":"2025-01-02T08:30:00Z","softDeleted":true}
+    ]}
+    """.utf8)
+    let output = try await client.pumpRecordsJSON(.boluses, data: data, utcOffset: -14400,
+                                                  from: start, to: start.addingTimeInterval(3600))
+    let records = try #require(JSONSerialization.jsonObject(with: output) as? [[String: Any]])
+    #expect(records.count == 1)
+    #expect(records.first?["extra"] as? [String: Int] == ["value": 3])
+}
