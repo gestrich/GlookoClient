@@ -92,7 +92,8 @@ public actor GlookoClient {
         return response.series.allPoints
             .filter { $0.calculated != true }
             .compactMap { point in
-                guard let date = localStampedInstant(from: point.timestamp, utcOffset: user.utcOffset) else {
+                guard let date = localStampedInstant(from: point.timestamp, utcOffset: user.utcOffset),
+                      date >= startDate, date <= endDate else {
                     return nil
                 }
                 let mgdl = user.glucoseUnits.milligramsPerDeciliter(from: point.y)
@@ -110,11 +111,17 @@ public actor GlookoClient {
             path: "/api/v2/pumps/normal_boluses",
             queryItems: pumpQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset))
 
+        return try boluses(response, utcOffset: user.utcOffset, from: startDate, to: endDate)
+    }
+
+    func boluses(_ response: GlookoBolusResponse, utcOffset: TimeInterval,
+                 from startDate: Date, to endDate: Date) throws -> [GlookoBolus] {
         guard response.normalBoluses.count < pumpLimit else { throw GlookoError.windowTooLarge }
         return response.normalBoluses
             .filter { $0.softDeleted != true }
             .compactMap { bolus in
-                guard let date = localStampedInstant(from: bolus.pumpTimestamp, utcOffset: user.utcOffset) else {
+                guard let date = localStampedInstant(from: bolus.pumpTimestamp, utcOffset: utcOffset),
+                      date >= startDate, date <= endDate else {
                     return nil
                 }
                 return GlookoBolus(guid: bolus.guid,
@@ -136,11 +143,17 @@ public actor GlookoClient {
             path: "/api/v2/pumps/scheduled_basals",
             queryItems: pumpQuery(patientCode: user.patientCode, from: startDate, to: endDate, utcOffset: user.utcOffset))
 
+        return try scheduledBasals(response, utcOffset: user.utcOffset, from: startDate, to: endDate)
+    }
+
+    func scheduledBasals(_ response: GlookoScheduledBasalResponse, utcOffset: TimeInterval,
+                         from startDate: Date, to endDate: Date) throws -> [GlookoScheduledBasal] {
         guard response.scheduledBasals.count < pumpLimit else { throw GlookoError.windowTooLarge }
         return response.scheduledBasals
             .filter { $0.softDeleted != true }
             .compactMap { basal in
-                guard let date = localStampedInstant(from: basal.pumpTimestamp, utcOffset: user.utcOffset) else {
+                guard let date = localStampedInstant(from: basal.pumpTimestamp, utcOffset: utcOffset),
+                      date >= startDate, date <= endDate else {
                     return nil
                 }
                 return GlookoScheduledBasal(guid: basal.guid,
@@ -165,6 +178,7 @@ public actor GlookoClient {
         let response: GlookoPodChangeResponse = try await get(path: "/api/v3/graph/data", queryItems: items)
         return (response.series.reservoirChange ?? [])
             .compactMap { localStampedInstant(from: $0.timestamp, utcOffset: user.utcOffset) }
+            .filter { $0 >= startDate && $0 <= endDate }
             .sorted()
             .map { GlookoPodChange(date: $0) }
     }
@@ -181,7 +195,9 @@ public actor GlookoClient {
         let dated = response.settings.compactMap { setting in
             setting.pumpTimestamp.flatMap(trueInstant(from:)).map { ($0, setting) }
         }
-        guard let (date, setting) = dated.max(by: { $0.0 < $1.0 }) else { return nil }
+        guard let (date, setting) = dated
+            .filter({ $0.0 >= startDate && $0.0 <= endDate })
+            .max(by: { $0.0 < $1.0 }) else { return nil }
 
         let basal = setting.basalSettings?.first { $0.isCurrent == true } ?? setting.basalSettings?.last
         let bolus = setting.bolusSettings?.first { $0.current == true } ?? setting.bolusSettings?.last
@@ -280,6 +296,7 @@ public actor GlookoClient {
         ]
     }
 
+    /// A recent upload can include older events. Check the corrected event dates after decoding.
     /// The v2 pump endpoints answer 422 without `lastUpdatedAt`, and pair it with a `lastGuid`
     /// cursor. Glooko does not validate the guid, so a fresh one starts from the beginning of the
     /// range each time. `lastUpdatedAt` filters on the server-side `updatedAt`, which unlike the

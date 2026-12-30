@@ -31,3 +31,28 @@ func rejectsInvalidOffsets(_ offset: String) {
         Issue.record(error)
     }
 }
+
+@Test func pumpWindowUsesEventTimesAfterOffsetCorrection() async throws {
+    let client = GlookoClient(credentials: .init(email: "", password: ""), httpClient: .shared)
+    let start = try Date("2025-01-02T12:00:00Z", strategy: .iso8601)
+    let end = start.addingTimeInterval(86400)
+    let upload = "2025-01-03T12:00:00Z"
+    let timestamps = [
+        "2025-01-02T07:59:59Z",
+        "2025-01-02T08:00:00Z",
+        "2025-01-03T08:00:00Z",
+        "2025-01-03T08:00:01Z"
+    ]
+    let boluses = GlookoBolusResponse(normalBoluses: timestamps.map {
+        .init(guid: $0, pumpTimestamp: $0, syncTimestamp: upload, insulinDelivered: 1,
+              insulinProgrammed: nil, carbsInput: nil, insulinOnBoard: nil,
+              bloodGlucoseInput: nil, pumpName: nil, softDeleted: false)
+    })
+    let basals = GlookoScheduledBasalResponse(scheduledBasals: timestamps.map {
+        .init(guid: $0, pumpTimestamp: $0, syncTimestamp: upload, rate: 1, duration: 60, softDeleted: false)
+    })
+    let doses = try await client.boluses(boluses, utcOffset: -14400, from: start, to: end)
+    let segments = try await client.scheduledBasals(basals, utcOffset: -14400, from: start, to: end)
+    #expect(doses.map(\.date) == [start, end])
+    #expect(segments.map(\.date) == [start, end])
+}

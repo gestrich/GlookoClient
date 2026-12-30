@@ -15,11 +15,11 @@ swift run GlookoCLI settings
 swift run GlookoCLI pods
 ```
 
-The default summary covers 24 hours. Settings searches 365 days and pods searches 21 days. Use `--hours N` to change the range. If the server returns a full page of pump records, try a shorter range.
+The default summary covers 24 hours. The window includes both endpoints and uses the event time even when an older record was uploaded recently. Basal segments count by start time. Settings searches 365 days and pods searches 21 days. Use `--hours N` to change the range. If the server returns a full page of pump records, try a shorter range.
 
 ## Swift Package Manager
 
-Add `.package(url: "https://github.com/gestrich/GlookoClient.git", from: "0.1.0")` to the package dependencies and `.product(name: "GlookoClient", package: "GlookoClient")` to the target dependencies.
+Add `.package(url: "https://github.com/gestrich/GlookoClient.git", from: "0.1.1")` to the package dependencies and `.product(name: "GlookoClient", package: "GlookoClient")` to the target dependencies.
 
 ```swift
 import Foundation
