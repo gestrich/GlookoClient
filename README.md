@@ -1,0 +1,41 @@
+# GlookoClient
+
+An unofficial Swift client and command-line tool for reading glucose, boluses, scheduled basals, pump settings and pod changes from Glooko. Requires Swift 6.2 or later.
+
+## Command line
+
+Set `GLOOKO_EMAIL` and `GLOOKO_PASSWORD` in the environment or in a local `.env` file with one unquoted `KEY=value` per line. Keep credentials and command output private. The CLI uses the US server.
+
+```sh
+swift run GlookoCLI
+swift run GlookoCLI glucose --hours 48
+swift run GlookoCLI boluses
+swift run GlookoCLI basals
+swift run GlookoCLI settings
+swift run GlookoCLI pods
+```
+
+The default summary covers 24 hours. Settings searches 365 days and pods searches 21 days. Use `--hours N` to change the range. If the server returns a full page of pump records, try a shorter range.
+
+## Swift Package Manager
+
+Add `.package(url: "https://github.com/gestrich/GlookoClient.git", from: "0.1.0")` to the package dependencies and `.product(name: "GlookoClient", package: "GlookoClient")` to the target dependencies.
+
+```swift
+import Foundation
+import GlookoClient
+
+func recentReadings() async throws -> [GlookoGlucoseReading] {
+    guard let credentials = GlookoCredentials.fromEnvironment() else { return [] }
+    let client = GlookoClient(credentials: credentials, httpClient: .shared)
+    _ = try await client.signIn()
+    let now = Date()
+    return try await client.glucoseReadings(from: now.addingTimeInterval(-86400), to: now)
+}
+```
+
+Pass `server: .eu` or `server: .ca` for a European or Canadian account. Two-factor sign-in is unsupported.
+
+Uploads can lag by hours. Check the signed-in user's `lastSyncDate`. Event dates use the account's UTC offset at sign-in, which can shift historical times across daylight saving changes. The CLI prints event times in UTC and pump schedules in local time.
+
+Run `swift test` without account credentials.
